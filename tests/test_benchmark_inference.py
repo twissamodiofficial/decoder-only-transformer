@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import itertools
 import json
 import tempfile
 import unittest
@@ -64,6 +65,16 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(Counter((row["attention"], row["position"]) for row in records), Counter({
             (name, position): 2 for name in models for position in (1, 2, 3)
         }))
+        # Every ordering appears once per 6 rounds, so each model follows each other model equally.
+        rounds = {}
+        for row in records:
+            rounds.setdefault(row["round"], []).append((row["position"], row["attention"]))
+        orderings = [tuple(name for _, name in sorted(r)) for r in rounds.values()]
+        self.assertEqual(sorted(orderings), sorted(itertools.permutations(models)))
+        predecessors = Counter(
+            (order[i - 1], order[i]) for order in orderings for i in range(1, len(order))
+        )
+        self.assertEqual(set(predecessors.values()), {2})
         for result in results.values():
             self.assertEqual(len(result["trial_elapsed_sec"]), 6)
             self.assertEqual(result["median_tokens_per_sec"], 80.0)
@@ -72,7 +83,7 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(result["prefill_iqr_sec"], 0)
             self.assertNotIn("peak_memory_mb", result)
 
-        for count in (1, 2, 4):
+        for count in (1, 2, 3, 4, 9):
             with self.subTest(rounds=count), self.assertRaises(ValueError):
                 benchmark.benchmark_rotating_timing(models, "cpu", prompt, num_rounds=count)
 

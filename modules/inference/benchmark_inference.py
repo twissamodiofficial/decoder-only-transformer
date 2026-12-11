@@ -1,5 +1,7 @@
 import argparse
+import itertools
 import json
+import math
 import statistics
 import time
 from datetime import datetime, timezone
@@ -10,6 +12,7 @@ import wandb
 from modules.attention.CausalSelfAttentionWithKvCache import CausalSelfAttentionWithKvCache
 from modules.attention.MultiQueryCausalAttention import MultiQueryCausalAttention
 from modules.attention.GroupedQueryAttention import GroupedQueryAttention
+from modules.attention.rope_embedding import precompute_rope_angles
 from modules.transformer.gpt_clone import GPTClone
 import modules.config as config
 
@@ -20,9 +23,11 @@ CHECKPOINTS = {
     "mqa": (MultiQueryCausalAttention, f"{config.MQA_CHECKPOINT_DIR}/best.pt"),
 }
 NUM_TOKENS = 100
+DTYPES = {"bf16": torch.bfloat16, "fp32": torch.float32}
+AUTOCAST_DTYPE = torch.bfloat16  # set from --dtype
 
 
-def load_model(attention_module, checkpoint_path, device):
+def load_model(attention_module, checkpoint_path, device, max_positions=config.MAX_SEQ_LEN):
     model = GPTClone(
         config.VOCAB_SIZE,
         config.EMBED_DIM,
@@ -33,6 +38,10 @@ def load_model(attention_module, checkpoint_path, device):
     ).to(device)
     checkpoint = torch.load(checkpoint_path, map_location=device)
     model.load_state_dict(checkpoint["model_state_dict"])
+    # RoPE table isn't checkpointed, so it can grow without retraining
+    for module in model.modules():
+        if hasattr(module, "rope_angles") and module.rope_angles.size(0) < max_positions:
+            module.rope_angles = precompute_rope_angles(max_positions, module.head_dim).to(device)
     model.eval()
     return model
 
@@ -42,8 +51,13 @@ def run_generation(model, input_ids, num_tokens, device=None):
     if num_tokens < 1:
         raise ValueError("num_tokens must be positive")
     kv_cache = None
+    # bf16 autocast lets SDPA use FlashAttention, which supports enable_gqa
+    autocast = torch.autocast(
+        device_type=input_ids.device.type, dtype=AUTOCAST_DTYPE,
+        enabled=AUTOCAST_DTYPE != torch.float32,
+    )
 
-    with torch.no_grad():
+    with torch.no_grad(), autocast:
         if device is not None:
             if device == "cuda":
                 torch.cuda.synchronize()
@@ -81,10 +95,10 @@ def time_one_trial(model, input_ids, num_tokens, device):
     return run_generation(model, input_ids, num_tokens, device=device)
 
 
-def summarize_trials(trials, num_tokens):
-    """Summarize timing measurements without including memory measurements."""
+def summarize_trials(trials, num_tokens, batch_size=1):
+    """Summarize timing; tokens/sec counts every sequence in the batch."""
     trial_elapsed_sec = [trial["elapsed_sec"] for trial in trials]
-    trial_tokens_per_sec = [num_tokens / elapsed for elapsed in trial_elapsed_sec]
+    trial_tokens_per_sec = [batch_size * num_tokens / elapsed for elapsed in trial_elapsed_sec]
     elapsed_quartiles = statistics.quantiles(trial_elapsed_sec, method="inclusive")
     throughput_quartiles = statistics.quantiles(trial_tokens_per_sec, method="inclusive")
     result = {
@@ -100,7 +114,7 @@ def summarize_trials(trials, num_tokens):
         ([trial["decode_sec"] for trial in trials], "median_decode_sec", "decode_iqr_sec"),
         ([1000 * trial["decode_sec"] / decode_steps for trial in trials],
          "median_decode_ms_per_token", "decode_ms_per_token_iqr"),
-        ([decode_steps / trial["decode_sec"] for trial in trials],
+        ([batch_size * decode_steps / trial["decode_sec"] for trial in trials],
          "median_decode_tokens_per_sec", "decode_tokens_per_sec_iqr"),
     )
     for values, median_key, iqr_key in phase_metrics:
@@ -113,10 +127,14 @@ def summarize_trials(trials, num_tokens):
 def benchmark_rotating_timing(
     models, device, input_ids, num_tokens=NUM_TOKENS, warmup_runs=3, num_rounds=30
 ):
-    """Warm every loaded model once, then rotate their order across timed rounds."""
+    """Warm up, then time models cycling through every ordering (balances position and predecessor)."""
     names = list(models)
-    if not names or num_rounds < 2 or num_rounds % len(names) != 0:
-        raise ValueError("num_rounds must be at least 2 and a multiple of the model count")
+    orders = list(itertools.permutations(names))
+    if not names or num_rounds < 2 or num_rounds % len(orders) != 0:
+        raise ValueError(
+            f"num_rounds must be at least 2 and a multiple of {len(orders)} "
+            f"(the number of orderings of {len(names)} models)"
+        )
 
     for name in names:
         for _ in range(warmup_runs):
@@ -125,23 +143,23 @@ def benchmark_rotating_timing(
     if device == "cuda":
         torch.cuda.synchronize()
 
+    batch_size = input_ids.size(0)
     trials = {name: [] for name in names}
     trial_records = []
     for round_index in range(num_rounds):
-        shift = round_index % len(names)
-        order = names[shift:] + names[:shift]
+        order = orders[round_index % len(orders)]
         for position, name in enumerate(order, start=1):
             trial = time_one_trial(models[name], input_ids, num_tokens, device)
             trials[name].append(trial)
             trial_records.append({
                 "attention": name, "round": round_index + 1, "position": position,
                 **trial,
-                "tokens_per_sec": num_tokens / trial["elapsed_sec"],
+                "tokens_per_sec": batch_size * num_tokens / trial["elapsed_sec"],
                 "decode_ms_per_token": 1000 * trial["decode_sec"] / (num_tokens - 1),
-                "decode_tokens_per_sec": (num_tokens - 1) / trial["decode_sec"],
+                "decode_tokens_per_sec": batch_size * (num_tokens - 1) / trial["decode_sec"],
             })
 
-    results = {name: summarize_trials(trials[name], num_tokens) for name in names}
+    results = {name: summarize_trials(trials[name], num_tokens, batch_size) for name in names}
     return results, trial_records
 
 
@@ -207,25 +225,33 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Benchmark cached token generation.")
     parser.add_argument(
         "--num-trials", type=int, default=30,
-        help="Rotating rounds, one timed trial per model per round (default: 30; multiple of 3).",
+        help="Timed rounds, one trial per model per round, cycling through every model "
+             "ordering (default: 30; must be a multiple of 6).",
     )
     parser.add_argument(
         "--prompt-len", type=int, default=128,
-        help="Tokens in the shared batch-one prompt (default: 128).",
+        help="Tokens in the shared prompt (default: 128).",
+    )
+    parser.add_argument(
+        "--batch-size", type=int, default=1,
+        help="Sequences generated together (default: 1).",
+    )
+    parser.add_argument(
+        "--dtype", choices=DTYPES, default="bf16",
+        help="Autocast dtype for generation; weights stay fp32 (default: bf16).",
     )
     parser.add_argument(
         "--output-json", type=Path,
         help="Results file (default: a timestamped file under benchmark_results/).",
     )
     args = parser.parse_args()
-    if args.num_trials < len(CHECKPOINTS) or args.num_trials % len(CHECKPOINTS) != 0:
-        parser.error(f"--num-trials must be a positive multiple of {len(CHECKPOINTS)}")
-    max_prompt_len = config.MAX_SEQ_LEN - (NUM_TOKENS - 1)
-    if not 1 <= args.prompt_len <= max_prompt_len:
-        parser.error(
-            f"--prompt-len must be between 1 and {max_prompt_len} so that "
-            f"{NUM_TOKENS} generated tokens fit within MAX_SEQ_LEN={config.MAX_SEQ_LEN}"
-        )
+    num_orderings = math.factorial(len(CHECKPOINTS))
+    if args.num_trials < num_orderings or args.num_trials % num_orderings != 0:
+        parser.error(f"--num-trials must be a positive multiple of {num_orderings}")
+    if args.prompt_len < 1:
+        parser.error("--prompt-len must be positive")
+    if args.batch_size < 1:
+        parser.error("--batch-size must be positive")
     return args
 
 
@@ -236,20 +262,24 @@ if __name__ == "__main__":
 
     num_tokens = NUM_TOKENS
     prompt_len = args.prompt_len
+    batch_size = args.batch_size
+    AUTOCAST_DTYPE = DTYPES[args.dtype]
+    # positions fed to the model: the prompt plus all generated tokens except the last
+    max_positions = max(config.MAX_SEQ_LEN, prompt_len + num_tokens - 1)
     warmup_runs = 3
     memory_runs = 3
     prompt_seed = 0
     # Generate on CPU with an independent RNG, then share the same tensor across models.
     prompt_generator = torch.Generator().manual_seed(prompt_seed)
     input_ids = torch.randint(
-        0, config.VOCAB_SIZE, (1, prompt_len), generator=prompt_generator,
+        0, config.VOCAB_SIZE, (batch_size, prompt_len), generator=prompt_generator,
     ).to(device)
     gpu_name = torch.cuda.get_device_name() if device == "cuda" else None
     torch_version = str(torch.__version__)
     print(f"GPU: {gpu_name or 'CPU'}; PyTorch: {torch_version}\n")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     output_json = args.output_json or (
-        Path("benchmark_results") / f"benchmark_prompt{prompt_len}_{timestamp}.json"
+        Path("benchmark_results") / f"benchmark_prompt{prompt_len}_batch{batch_size}_{timestamp}.json"
     )
     run_config = {
         "num_trials": args.num_trials,
@@ -258,7 +288,9 @@ if __name__ == "__main__":
         "decode_steps": num_tokens - 1,
         "prompt_len": prompt_len,
         "prompt_seed": prompt_seed,
-        "batch_size": 1,
+        "batch_size": batch_size,
+        "autocast_dtype": args.dtype,
+        "max_positions": max_positions,
         "warmup_runs": warmup_runs,
         "memory_runs": memory_runs,
         "device": device,
@@ -267,7 +299,7 @@ if __name__ == "__main__":
         "max_seq_len": config.MAX_SEQ_LEN,
         "timing_clock": "perf_counter",
         "quartile_method": "inclusive",
-        "timing_order": "rotating",
+        "timing_order": "all_permutations",
         "memory_measurement": "separate_single_model_pass",
         "phase_timing": "prefill_through_first_token_then_whole_decode_loop",
         "output_json": str(output_json),
@@ -276,7 +308,7 @@ if __name__ == "__main__":
 
     # Keep all models loaded for timing so loading is outside every timed trial.
     models = {
-        name: load_model(attention_module, checkpoint_path, device)
+        name: load_model(attention_module, checkpoint_path, device, max_positions)
         for name, (attention_module, checkpoint_path) in CHECKPOINTS.items()
     }
     for name in models:
@@ -309,7 +341,7 @@ if __name__ == "__main__":
 
     print("\n--- Separate memory pass ---")
     for name, (attention_module, checkpoint_path) in CHECKPOINTS.items():
-        model = load_model(attention_module, checkpoint_path, device)
+        model = load_model(attention_module, checkpoint_path, device, max_positions)
         memory_result = benchmark_memory(
             f"{name} memory pass", model, device, input_ids=input_ids,
             num_tokens=num_tokens, warmup_runs=warmup_runs, num_runs=memory_runs,

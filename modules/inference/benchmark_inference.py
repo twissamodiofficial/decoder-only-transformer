@@ -50,7 +50,10 @@ def run_generation(model, input_ids, num_tokens, device=None):
     """Start with an empty cache; supplying a device enables phase timing."""
     if num_tokens < 1:
         raise ValueError("num_tokens must be positive")
-    kv_cache = None
+    # positions fed to the model: the prompt plus every generated token except the last
+    kv_cache = model.allocate_kv_cache(
+        input_ids.size(0), input_ids.size(1) + num_tokens - 1, AUTOCAST_DTYPE, input_ids.device,
+    )
     # bf16 autocast lets SDPA use FlashAttention, which supports enable_gqa
     autocast = torch.autocast(
         device_type=input_ids.device.type, dtype=AUTOCAST_DTYPE,

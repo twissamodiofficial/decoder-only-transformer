@@ -21,10 +21,18 @@ class BenchmarkTests(unittest.TestCase):
         prompt = torch.ones((1, 10), dtype=torch.long)
         times = iter((10.0, 10.25, 12.25))
 
-        def model(tokens, cache):
+        cache = object()
+
+        def model(tokens, kv_cache):
             self.assertFalse(torch.is_grad_enabled())
-            events.append(("model", tokens.shape[1], cache is None))
-            return torch.zeros((*tokens.shape, 2)), object()
+            events.append(("model", tokens.shape[1], kv_cache is cache))
+            return torch.zeros((*tokens.shape, 2)), kv_cache
+
+        def allocate_kv_cache(batch, max_len, dtype, device):
+            self.assertEqual((batch, max_len), (1, 109))  # prompt 10 + 99 decode inputs
+            return cache
+
+        model.allocate_kv_cache = allocate_kv_cache
 
         def clock():
             events.append(("clock",))
@@ -38,7 +46,7 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(events[:5], [
             ("sync",), ("clock",), ("model", 10, True), ("sync",), ("clock",),
         ])
-        self.assertEqual(events[5:-2], [("model", 1, False)] * 99)
+        self.assertEqual(events[5:-2], [("model", 1, True)] * 99)
         self.assertEqual(events[-2:], [("sync",), ("clock",)])
 
     def test_rotation_is_balanced_and_decode_rate_counts_99_tokens(self):

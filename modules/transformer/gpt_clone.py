@@ -1,4 +1,5 @@
 import torch.nn as nn
+from modules.attention.kv_cache import KVCache
 from .embedding_layer import EmbeddingLayer
 from .transformer_module import TransformerModule
 
@@ -34,6 +35,14 @@ class GPTClone(nn.Module):
         for block in self.blocks:
             nn.init.normal_(block.attention_module.linear_out.weight, mean=0.0, std=0.02 * scale)
             nn.init.normal_(block.mlp[2].weight, mean=0.0, std=0.02 * scale)
+
+    def allocate_kv_cache(self, batch_size, max_len, dtype, device):
+        """One empty KVCache per layer, sized for max_len tokens."""
+        return [
+            KVCache(batch_size, block.attention_module.num_kv_heads, max_len,
+                    block.attention_module.head_dim, dtype, device)
+            for block in self.blocks
+        ]
 
     def forward(self, x, kv_caches=None):
         x = self.embedding_layer(x)

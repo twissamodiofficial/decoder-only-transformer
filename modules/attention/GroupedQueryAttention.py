@@ -42,19 +42,15 @@ class GroupedQueryAttention(nn.Module):
         k = self.split_heads(k, batch_size, self.num_kv_heads)
         v = self.split_heads(v, batch_size, self.num_kv_heads)
 
-        past_len = kv_cache[0].size(2) if kv_cache is not None else 0
+        past_len = kv_cache.length if kv_cache is not None else 0
         q = apply_rope(q, self.rope_angles, offset=past_len)
         k = apply_rope(k, self.rope_angles, offset=past_len)
 
         if kv_cache is not None:
-            past_k, past_v = kv_cache
-            k = torch.cat([past_k, k], dim=2)
-            v = torch.cat([past_v, v], dim=2)
-
-        new_kv_cache = (k, v)
+            k, v = kv_cache.update(k, v)
 
         # SDPA shares KV heads across query heads
         outputs = causal_sdpa(q, k, v)
         outputs = outputs.transpose(1, 2).contiguous().view(batch_size, seq_len, self.embed_dim)
 
-        return self.linear_out(outputs), new_kv_cache
+        return self.linear_out(outputs), kv_cache

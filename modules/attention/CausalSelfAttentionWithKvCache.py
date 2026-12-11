@@ -10,6 +10,7 @@ class CausalSelfAttentionWithKvCache(nn.Module):
         self.embed_dim = embed_dim
         assert embed_dim % num_heads == 0
         self.num_heads = num_heads
+        self.num_kv_heads = num_heads
         self.head_dim = self.embed_dim // self.num_heads
 
         self.linear_q = nn.Linear(embed_dim, embed_dim)
@@ -39,19 +40,15 @@ class CausalSelfAttentionWithKvCache(nn.Module):
         k = self.split_heads(k, batch_size)
         v = self.split_heads(v, batch_size)
         
-        past_len = kv_cache[0].size(2) if kv_cache is not None else 0
+        past_len = kv_cache.length if kv_cache is not None else 0
         q = apply_rope(q, self.rope_angles, offset=past_len)
         k = apply_rope(k, self.rope_angles, offset=past_len)
 
         if kv_cache is not None:
-            past_k, past_v = kv_cache
-            k = torch.cat([past_k, k], dim=2)
-            v = torch.cat([past_v, v], dim=2)
-
-        new_kv_cache = (k, v)
+            k, v = kv_cache.update(k, v)
 
         output = causal_sdpa(q, k, v)
         output = output.transpose(1, 2).contiguous().view(batch_size, seq_length, self.embed_dim)
         output = self.linear_out(output)
 
-        return output, new_kv_cache
+        return output, kv_cache

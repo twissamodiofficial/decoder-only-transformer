@@ -41,7 +41,9 @@ class AttentionCorrectnessTests(unittest.TestCase):
                     with torch.no_grad():
                         full_logits, _ = model(tokens)
 
-                        kv_cache = None
+                        kv_cache = model.allocate_kv_cache(
+                            batch_size, sum(chunk_sizes), torch.float32, "cpu",
+                        )
                         cached_logits = []
                         start = 0
                         for chunk_size in chunk_sizes:
@@ -81,13 +83,17 @@ class AttentionCorrectnessTests(unittest.TestCase):
                         changed_tokens = tokens.clone()
                         changed_tokens[:, -2:] = (changed_tokens[:, -2:] + 1) % VOCAB_SIZE
 
-                        with torch.no_grad():
-                            kv_cache = None
-                            if prefix_length:
-                                _, kv_cache = model(tokens[:, :prefix_length])
+                        def prefix_cache():
+                            # the cache is updated in place, so each continuation gets its own
+                            if not prefix_length:
+                                return None
+                            cache = model.allocate_kv_cache(batch_size, 12, torch.float32, "cpu")
+                            model(tokens[:, :prefix_length], cache)
+                            return cache
 
-                            original_logits, _ = model(tokens[:, prefix_length:], kv_cache)
-                            changed_logits, _ = model(changed_tokens[:, prefix_length:], kv_cache)
+                        with torch.no_grad():
+                            original_logits, _ = model(tokens[:, prefix_length:], prefix_cache())
+                            changed_logits, _ = model(changed_tokens[:, prefix_length:], prefix_cache())
 
                         # Only the last two tokens changed, so all earlier scores must agree.
                         torch.testing.assert_close(
@@ -96,6 +102,15 @@ class AttentionCorrectnessTests(unittest.TestCase):
                             rtol=1e-5,
                             atol=1e-6,
                         )
+
+
+    def test_cache_rejects_tokens_past_max_len(self):
+        model = self.make_model(GroupedQueryAttention)
+        kv_cache = model.allocate_kv_cache(1, 4, torch.float32, "cpu")
+        with torch.no_grad():
+            model(torch.zeros((1, 4), dtype=torch.long), kv_cache)
+            with self.assertRaises(ValueError):
+                model(torch.zeros((1, 1), dtype=torch.long), kv_cache)
 
 
 if __name__ == "__main__":

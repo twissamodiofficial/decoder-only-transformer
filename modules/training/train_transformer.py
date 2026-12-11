@@ -78,15 +78,17 @@ class TransformerTrainer:
             milestones=[warmup_steps]
         )
 
-    def train(self, train_dataloader, epochs, save_every, val_dataloader=None, checkpoint_dir=None):
+    def train(self, train_dataloader, epochs, save_every, val_dataloader=None, checkpoint_dir=None, resume_from=None):
         if checkpoint_dir is None:
             raise ValueError("checkpoint_dir must be specified")
         os.makedirs(checkpoint_dir, exist_ok=True)
         total_steps = len(train_dataloader) * epochs
 
+        # scheduler is built for the full run first, so a loaded state continues the same curve
         self.setup_lr_scheduler(total_steps)
+        start_epoch = self.load_training_state(resume_from) + 1 if resume_from else 0
 
-        for epoch in range(epochs):
+        for epoch in range(start_epoch, epochs):
             total_loss = self.train_step(train_dataloader)
 
             if epoch % 10 == 0 or epoch == epochs - 1:
@@ -115,6 +117,8 @@ class TransformerTrainer:
                 self.best_val_loss = val_loss
                 self.save_checkpoint(f"{checkpoint_dir}/best.pt", epoch, total_loss)
 
+            self.save_training_state(f"{checkpoint_dir}/last.pt", epoch, total_loss)
+
     def validate(self, dataloader):
         self.model.eval()
         total_loss = 0
@@ -136,6 +140,35 @@ class TransformerTrainer:
             'train_loss': loss,
         }, path)
         print(f"Checkpoint saved to {path}")
+
+    def save_training_state(self, path, epoch, loss):
+        """Everything needed to continue after `epoch`; written atomically."""
+        state = {
+            'epoch': epoch,
+            'model_state_dict': self.model.state_dict(),
+            'train_loss': loss,
+            'optimizer_state_dict': self.optimizer.state_dict(),
+            'lr_scheduler_state_dict': self.lr_scheduler.state_dict(),
+            'best_val_loss': self.best_val_loss,
+            'cpu_rng_state': torch.get_rng_state(),
+            'cuda_rng_state': torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+            'wandb_run_id': wandb.run.id if wandb.run is not None else None,
+        }
+        torch.save(state, path + ".tmp")
+        os.replace(path + ".tmp", path)  # a job killed mid-save keeps the previous last.pt
+
+    def load_training_state(self, path):
+        """Restore a save_training_state checkpoint; returns the last completed epoch."""
+        state = torch.load(path, map_location=self.device)
+        self.model.load_state_dict(state['model_state_dict'])
+        self.optimizer.load_state_dict(state['optimizer_state_dict'])
+        self.lr_scheduler.load_state_dict(state['lr_scheduler_state_dict'])
+        self.best_val_loss = state['best_val_loss']
+        torch.set_rng_state(state['cpu_rng_state'].cpu())
+        if state['cuda_rng_state'] is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all([s.cpu() for s in state['cuda_rng_state']])
+        print(f"Resumed from {path} after epoch {state['epoch'] + 1}")
+        return state['epoch']
 
     def load_checkpoint(self, path):
         checkpoint = torch.load(path, map_location=self.device)

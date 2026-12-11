@@ -1,4 +1,5 @@
 import argparse
+import os
 import torch
 from torch.utils.data import DataLoader
 import wandb
@@ -18,6 +19,12 @@ ATTENTION_MODULES = {
     "gqa": GroupedQueryAttention,
 }
 
+CHECKPOINT_DIRS = {
+    "mha": config.MHA_CHECKPOINT_DIR,
+    "mqa": config.MQA_CHECKPOINT_DIR,
+    "gqa": config.GQA_CHECKPOINT_DIR,
+}
+
 
 def parse_args():
     parser = argparse.ArgumentParser()
@@ -28,11 +35,25 @@ def parse_args():
         default="mha",
         help="Which attention module to use: mha, gqa or mqa",
     )
+    parser.add_argument(
+        "--resume", action="store_true",
+        help="Continue from <checkpoint_dir>/last.pt (same epochs, LR schedule and W&B run).",
+    )
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
+
+    checkpoint_dir = CHECKPOINT_DIRS[args.attention]
+    resume_from = None
+    wandb_run_id = None
+    if args.resume:
+        resume_from = f"{checkpoint_dir}/last.pt"
+        if not os.path.exists(resume_from):
+            raise SystemExit(f"--resume given but {resume_from} does not exist")
+        wandb_run_id = torch.load(resume_from, map_location="cpu")["wandb_run_id"]
+
     torch.manual_seed(config.SEED)
 
     if torch.cuda.is_available():
@@ -52,6 +73,8 @@ if __name__ == "__main__":
 
     wandb.init(
         project=config.WANDB_PROJECT,
+        id=wandb_run_id,  # continue the same W&B run when resuming
+        resume="allow" if wandb_run_id else None,
         config={
             "attention": args.attention,
             "vocab_size": config.VOCAB_SIZE,
@@ -78,16 +101,11 @@ if __name__ == "__main__":
     )
     print(f"TransformerTrainer initialized with {args.attention} attention on {device}.")
 
-    CHECKPOINT_DIRS = {
-        "mha": config.MHA_CHECKPOINT_DIR,
-        "mqa": config.MQA_CHECKPOINT_DIR,
-        "gqa": config.GQA_CHECKPOINT_DIR,
-    }
-
     trainer.train(
         train_dataloader,
         epochs=config.NUM_EPOCHS,
         save_every=config.SAVE_EVERY,
         val_dataloader=val_dataloader,
-        checkpoint_dir=CHECKPOINT_DIRS[args.attention],
+        checkpoint_dir=checkpoint_dir,
+        resume_from=resume_from,
     )

@@ -21,9 +21,9 @@ module load anaconda/25.5.1
 eval "$(conda shell.bash hook)"
 conda activate gpt-clone
 
-# Run training
+# Run training; RESUME=1 continues from checkpoints/$ATTENTION/last.pt
 ATTENTION=${ATTENTION:-mha}
 
-python -u -m modules.training.training --attention "$ATTENTION"
+python -u -m modules.training.training --attention "$ATTENTION" ${RESUME:+--resume}
 
 echo "Job completed for modules.training.training"

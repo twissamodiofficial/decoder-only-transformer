@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 from .rope_embedding import precompute_rope_angles, apply_rope
+from .sdpa_attention import causal_sdpa
 import modules.config as config
 
 class MultiQueryCausalAttention(nn.Module):
@@ -41,7 +42,6 @@ class MultiQueryCausalAttention(nn.Module):
         past_len = kv_cache[0].size(2) if kv_cache is not None else 0
         q = apply_rope(q, self.rope_angles, offset=past_len)
         k = apply_rope(k, self.rope_angles, offset=past_len)
-        total_seq_length = seq_length + past_len
 
         if kv_cache is not None:
             past_k, past_v = kv_cache
@@ -49,19 +49,9 @@ class MultiQueryCausalAttention(nn.Module):
             v = torch.cat([past_v, v], dim=2)
 
         new_kv_cache = (k, v)
-        k = k.expand(-1, self.num_heads, -1, -1) # B, num_heads, total_seq_length, head_dim
-        v = v.expand(-1, self.num_heads, -1, -1) # B, num_heads, total_seq_length, head_dim
-        
-        attention_weights = torch.matmul(q, k.transpose(-2, -1)) / (self.head_dim ** 0.5) # B, num_heads, seq_length, seq_length
 
-        if seq_length > 1:
-            mask = torch.full((seq_length, total_seq_length), float('-inf'), device=x.device)
-            mask = torch.triu(mask, diagonal = total_seq_length - seq_length + 1)
-            attention_weights += mask
-
-        attention_weights = torch.softmax(attention_weights, dim=-1)
-
-        output = torch.matmul(attention_weights, v) # (B, num_heads, seq_length, total_seq_length) @ (B, num_heads, total_seq_length, head_dim) (broadcasted) -> B, num_heads, seq_length, head_dim
+        # SDPA shares the single KV head
+        output = causal_sdpa(q, k, v) # B, num_heads, seq_length, head_dim
         output = output.transpose(1, 2).contiguous().view(batch_size, seq_length, self.embed_dim)
 
         return self.linear_out(output), new_kv_cache

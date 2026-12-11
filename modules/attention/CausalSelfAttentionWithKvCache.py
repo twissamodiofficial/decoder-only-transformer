@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 from .rope_embedding import precompute_rope_angles, apply_rope
+from .sdpa_attention import causal_sdpa
 import modules.config as config
 
 class CausalSelfAttentionWithKvCache(nn.Module):
@@ -42,8 +43,6 @@ class CausalSelfAttentionWithKvCache(nn.Module):
         q = apply_rope(q, self.rope_angles, offset=past_len)
         k = apply_rope(k, self.rope_angles, offset=past_len)
 
-        total_seq_length = seq_length + past_len
-
         if kv_cache is not None:
             past_k, past_v = kv_cache
             k = torch.cat([past_k, k], dim=2)
@@ -51,16 +50,7 @@ class CausalSelfAttentionWithKvCache(nn.Module):
 
         new_kv_cache = (k, v)
 
-        attention_weights = torch.matmul(q, k.transpose(-2, -1)) / (self.head_dim ** 0.5)
-
-        if seq_length > 1:
-            mask = torch.full((seq_length, total_seq_length), float('-inf'), device=x.device)
-            mask = torch.triu(mask, diagonal = total_seq_length - seq_length + 1)
-            attention_weights += mask
-        
-        attention_weights = torch.softmax(attention_weights, dim=-1)
-
-        output = torch.matmul(attention_weights, v)
+        output = causal_sdpa(q, k, v)
         output = output.transpose(1, 2).contiguous().view(batch_size, seq_length, self.embed_dim)
         output = self.linear_out(output)
 

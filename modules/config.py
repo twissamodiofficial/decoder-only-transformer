@@ -5,6 +5,7 @@ TRAIN_DATA_PATH = "data/tokenized/train_ids.npy"
 VAL_DATA_PATH = "data/tokenized/val_ids.npy"
 TEST_DATA_PATH = "data/tokenized/test_ids.npy"
 TOKENIZER_PATH = "data/tokenizer/wikitext_bpe_tokenizer.json"
+WANDB_PROJECT = "kv-sharing-attention"
 
 VOCAB_SIZE = 8000
 EMBED_DIM = 384

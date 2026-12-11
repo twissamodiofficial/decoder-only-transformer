@@ -51,7 +51,7 @@ if __name__ == "__main__":
     val_dataloader = DataLoader(val_dataset, batch_size=config.BATCH_SIZE, shuffle=False, num_workers=2, pin_memory=True, persistent_workers=True)
 
     wandb.init(
-        project="gpt-clone-experiments",
+        project=config.WANDB_PROJECT,
         config={
             "attention": args.attention,
             "vocab_size": config.VOCAB_SIZE,

@@ -36,7 +36,7 @@ def evaluate_checkpoint(name, attention_module, checkpoint_path, test_dataloader
 if __name__ == "__main__":
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    wandb.init(project="gpt-clone-experiments", job_type="test-evaluation")
+    wandb.init(project=config.WANDB_PROJECT, job_type="test-evaluation")
 
     test_dataset = TokenDataset(config.TEST_DATA_PATH, config.SEQ_LEN)
     test_dataloader = DataLoader(test_dataset, batch_size=config.BATCH_SIZE, shuffle=False)

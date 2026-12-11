@@ -318,7 +318,7 @@ if __name__ == "__main__":
 
     try:
         wandb.init(
-            project="gpt-clone-experiments",
+            project=config.WANDB_PROJECT,
             job_type="inference-benchmark",
             config=run_config,
         )

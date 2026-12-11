@@ -4,20 +4,18 @@ import os
 import modules.config as config
 
 
-def tokenize_split(tokenizer, split_name):
-    split_data = tokenizer.load_data(split_name)
-    all_ids = []
-    for row in split_data:
-        line = row['text'].strip()
-        if line:
-            ids = tokenizer.encode_tokens(line)
-            all_ids.extend(ids)
-    return np.array(all_ids, dtype=np.uint16)
+def tokenize_split(tokenizer, split_name, chunk_size=10_000):
+    assert config.VOCAB_SIZE <= np.iinfo(np.uint16).max + 1, "token ids must fit in uint16"
+    lines = [text.strip() for text in tokenizer.load_data(split_name)["text"] if text.strip()]
+    chunks = []
+    for start in range(0, len(lines), chunk_size):  # batched encoding runs in parallel
+        ids = tokenizer.encode_batch(lines[start:start + chunk_size])
+        chunks.append(np.concatenate([np.asarray(row, dtype=np.uint16) for row in ids]))
+    return np.concatenate(chunks)
 
 
 def prepare_data():
-    for path in (config.TRAIN_DATA_PATH, config.TOKENIZER_PATH):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.makedirs(os.path.dirname(config.TRAIN_DATA_PATH), exist_ok=True)
     if not os.path.exists(config.TRAIN_DATA_PATH) or not os.path.exists(config.VAL_DATA_PATH) or not os.path.exists(config.TEST_DATA_PATH):
         data_tokenizer = TokenizeData()
 

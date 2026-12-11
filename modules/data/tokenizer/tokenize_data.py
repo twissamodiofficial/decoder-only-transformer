@@ -29,12 +29,16 @@ class TokenizeData:
                 if item["text"].strip():
                     yield item["text"]
 
-        self.tokenizer.normalizer = normalizers.Sequence(
-            [normalizers.Replace(Regex(r"[\u201c\u201d]"), '"'),
+        self.tokenizer.normalizer = normalizers.Sequence([
+            # WikiText writes "40-44" as "40 @-@ 44" (also @,@ and @.@)
+            normalizers.Replace(" @-@ ", "-"),
+            normalizers.Replace(" @,@ ", ","),
+            normalizers.Replace(" @.@ ", "."),
+            normalizers.Replace(Regex(r"[\u201c\u201d]"), '"'),
             normalizers.Replace(Regex(r"[\u2018\u2019]"), "'"),
             normalizers.Replace(Regex(r"[\u2013\u2014]"), "-"),
-            normalizers.NFD(), normalizers.Lowercase(), normalizers.StripAccents()]
-        ) # converts "Héllò hôw are ü?" to "hello how are u?"
+            normalizers.NFC(),  # keeps case and accents
+        ])
         
         self.tokenizer.pre_tokenizer = pre_tokenizers.Sequence(
             [pre_tokenizers.WhitespaceSplit(), pre_tokenizers.Punctuation()]
@@ -75,6 +79,11 @@ class TokenizeData:
         if not self.tokenizer:
             raise ValueError("Tokenizer is not loaded.")
         return self.tokenizer.encode(text).ids
+
+    def encode_batch(self, texts):
+        if not self.tokenizer:
+            raise ValueError("Tokenizer is not loaded.")
+        return [encoding.ids for encoding in self.tokenizer.encode_batch(texts)]
 
     def clean_decode(self, text):
         return re.sub(r'\s+([.,!?;:\')])', r'\1', text)

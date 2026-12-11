@@ -23,7 +23,7 @@ conda activate gpt-clone
 # Context x batch sweep with the trained checkpoints. Each config is its own run,
 # so an out-of-memory failure only skips that config.
 PROMPT_LENS=${PROMPT_LENS:-"128 512 1024 2048 4096"}
-BATCH_SIZES=${BATCH_SIZES:-"1 8 32 64"}
+BATCH_SIZES=${BATCH_SIZES:-"1 8 32 64 128 256"}
 NUM_TRIALS=${NUM_TRIALS:-12}
 
 for prompt_len in $PROMPT_LENS; do

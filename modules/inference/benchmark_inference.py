@@ -67,7 +67,7 @@ def run_generation(model, input_ids, num_tokens, device=None):
             start = time.perf_counter()
 
         # prefill: process the prompt once, building the initial cache
-        logits, kv_cache = model(input_ids, kv_cache)
+        logits, kv_cache = model(input_ids, kv_cache, last_only=True)
         next_token = logits[:, -1:, :].argmax(dim=-1)
 
         if device is not None:
@@ -77,7 +77,7 @@ def run_generation(model, input_ids, num_tokens, device=None):
 
         # decode: one new token at a time, reusing the cache
         for _ in range(num_tokens - 1):
-            logits, kv_cache = model(next_token, kv_cache)
+            logits, kv_cache = model(next_token, kv_cache, last_only=True)
             next_token = logits[:, -1:, :].argmax(dim=-1)
 
         if device is not None:

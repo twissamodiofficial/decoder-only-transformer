@@ -44,7 +44,7 @@ class GPTClone(nn.Module):
             for block in self.blocks
         ]
 
-    def forward(self, x, kv_caches=None):
+    def forward(self, x, kv_caches=None, last_only=False):
         x = self.embedding_layer(x)
         if kv_caches is None:
             kv_caches = [None] * len(self.blocks)
@@ -54,6 +54,8 @@ class GPTClone(nn.Module):
             x, new_kv_cache = block(x, kv_cache)
             new_kv_caches.append(new_kv_cache)
 
+        if last_only:  # generation only needs the next-token scores
+            x = x[:, -1:, :]
         x = self.final_norm(x)
         logits = self.output_head(x)
         return logits, new_kv_caches

@@ -23,8 +23,9 @@ class BenchmarkTests(unittest.TestCase):
 
         cache = object()
 
-        def model(tokens, kv_cache):
+        def model(tokens, kv_cache, last_only=False):
             self.assertFalse(torch.is_grad_enabled())
+            self.assertTrue(last_only)
             events.append(("model", tokens.shape[1], kv_cache is cache))
             return torch.zeros((*tokens.shape, 2)), kv_cache
 

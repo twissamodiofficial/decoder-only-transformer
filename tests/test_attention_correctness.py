@@ -104,6 +104,15 @@ class AttentionCorrectnessTests(unittest.TestCase):
                         )
 
 
+    def test_last_only_matches_last_position_of_full_logits(self):
+        model = self.make_model(GroupedQueryAttention)
+        tokens = torch.randint(VOCAB_SIZE, (2, 10))
+        with torch.no_grad():
+            full_logits, _ = model(tokens)
+            last_logits, _ = model(tokens, last_only=True)
+        self.assertEqual(last_logits.shape, (2, 1, VOCAB_SIZE))
+        torch.testing.assert_close(last_logits, full_logits[:, -1:], rtol=1e-5, atol=1e-6)
+
     def test_cache_rejects_tokens_past_max_len(self):
         model = self.make_model(GroupedQueryAttention)
         kv_cache = model.allocate_kv_cache(1, 4, torch.float32, "cpu")

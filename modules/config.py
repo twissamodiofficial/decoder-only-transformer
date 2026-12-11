@@ -1,10 +1,10 @@
-MHA_CHECKPOINT_DIR = "modules/checkpoints/mha"
-MQA_CHECKPOINT_DIR = "modules/checkpoints/mqa"
-GQA_CHECKPOINT_DIR = "modules/checkpoints/gqa"
-TRAIN_DATA_PATH = "modules/data/data_loader/train_ids.npy"
-VAL_DATA_PATH = "modules/data/data_loader/val_ids.npy"
-TEST_DATA_PATH = "modules/data/data_loader/test_ids.npy"
-TOKENIZER_PATH = "modules/data/tokenizer/wikitext_bpe_tokenizer.json"
+MHA_CHECKPOINT_DIR = "checkpoints/mha"
+MQA_CHECKPOINT_DIR = "checkpoints/mqa"
+GQA_CHECKPOINT_DIR = "checkpoints/gqa"
+TRAIN_DATA_PATH = "data/tokenized/train_ids.npy"
+VAL_DATA_PATH = "data/tokenized/val_ids.npy"
+TEST_DATA_PATH = "data/tokenized/test_ids.npy"
+TOKENIZER_PATH = "data/tokenizer/wikitext_bpe_tokenizer.json"
 
 VOCAB_SIZE = 8000
 EMBED_DIM = 384

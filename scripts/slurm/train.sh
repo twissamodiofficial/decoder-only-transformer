@@ -23,7 +23,6 @@ conda activate gpt-clone
 
 # Run training
 ATTENTION=${ATTENTION:-mha}
-CHECKPOINT_DIR="modules/checkpoints/$ATTENTION"
 
 python -u -m modules.training.training --attention "$ATTENTION"
 

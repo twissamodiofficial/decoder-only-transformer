@@ -16,6 +16,8 @@ def tokenize_split(tokenizer, split_name):
 
 
 def prepare_data():
+    for path in (config.TRAIN_DATA_PATH, config.TOKENIZER_PATH):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
     if not os.path.exists(config.TRAIN_DATA_PATH) or not os.path.exists(config.VAL_DATA_PATH) or not os.path.exists(config.TEST_DATA_PATH):
         data_tokenizer = TokenizeData()
 

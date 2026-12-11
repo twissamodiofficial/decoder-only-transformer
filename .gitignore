@@ -5,9 +5,8 @@ mqa.egg-info/
 .DS_Store
 
 # data and model artifacts
-wikitext_bpe_tokenizer.json
-*.npy
-modules/checkpoints/
+/data/
+/checkpoints/
 
 # run outputs
 benchmark_results/

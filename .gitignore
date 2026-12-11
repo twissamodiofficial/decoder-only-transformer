@@ -1,7 +1,16 @@
+# environments and build output
 .venv
 __pycache__/
 mqa.egg-info/
 .DS_Store
+
+# data and model artifacts
 wikitext_bpe_tokenizer.json
 *.npy
+modules/checkpoints/
+
+# run outputs
 benchmark_results/
+wandb/
+output_*.out
+error_*.err

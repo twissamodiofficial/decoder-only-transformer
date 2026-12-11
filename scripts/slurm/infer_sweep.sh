@@ -11,6 +11,8 @@
 #SBATCH --mem=16G
 #SBATCH --time=03:00:00
 
+# Submit from the repo root: sbatch scripts/slurm/infer_sweep.sh
+
 # Load modules
 module load anaconda/25.5.1
 

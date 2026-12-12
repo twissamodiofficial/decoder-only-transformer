@@ -114,6 +114,14 @@ prompt processing and a 3× / 6× smaller KV cache at 1M tokens in flight.
 - **GQA and MQA never reached their full 3× / 6× speedups**: that needs more than ~2.6M tokens in flight, where MHA runs out of memory.
 - **Custom tokenizer.** Losses are not comparable to published WikiText-103 numbers or to this project's earlier 8k-vocab runs.
 
+## 5. Follow-ups (not done)
+
+- **Equal-size variants:** widen GQA/MQA's MLP to match MHA's parameter count, to separate the cost of sharing K/V from the cost of a smaller model.
+- **More seeds:** 2–3 runs per variant for error bars on the quality gaps.
+- **Lower decode overhead:** CUDA graphs (`torch.compile(mode="reduce-overhead")`), to check that the turning points move earlier as the formula predicts.
+- **Larger loads:** past ~2.6M tokens in flight, to see GQA/MQA approach their full 3× / 6× speedups.
+- **More data:** a larger corpus (e.g. FineWeb-Edu) instead of repeating WikiText-103 for 20 epochs.
+
 ## Earlier results (superseded)
 
 An earlier version (8k lowercase vocab, 256-token context, hand-written attention, `torch.cat`

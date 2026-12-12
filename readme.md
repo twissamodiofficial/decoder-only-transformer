@@ -22,7 +22,7 @@ Full results, protocol and limitations: [docs/results.md](./docs/results.md).
 - Each variant slows down once its cache read exceeds that overhead, at roughly
   `overhead × memory bandwidth / KV bytes per token` tokens in flight (~430k for MHA, 3× and 6× later for GQA and MQA).
 - Quality numbers come from one run per variant, and fewer KV heads also means fewer parameters;
-  see the limitations in [docs/results.md](./docs/results.md).
+  see the limitations and follow-ups in [docs/results.md](./docs/results.md).
 
 ## Running it
 

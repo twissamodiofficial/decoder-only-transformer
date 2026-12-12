@@ -7,21 +7,14 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 import torch
-import wandb
 
-from modules.attention.CausalSelfAttentionWithKvCache import CausalSelfAttentionWithKvCache
-from modules.attention.MultiQueryCausalAttention import MultiQueryCausalAttention
-from modules.attention.GroupedQueryAttention import GroupedQueryAttention
 from modules.attention.rope_embedding import precompute_rope_angles
 from modules.transformer.gpt_clone import GPTClone
 import modules.config as config
+from modules.variants import ATTENTION_MODULES, BEST_CHECKPOINTS
 
 
-CHECKPOINTS = {
-    "mha": (CausalSelfAttentionWithKvCache, f"{config.MHA_CHECKPOINT_DIR}/best.pt"),
-    "gqa": (GroupedQueryAttention, f"{config.GQA_CHECKPOINT_DIR}/best.pt"),
-    "mqa": (MultiQueryCausalAttention, f"{config.MQA_CHECKPOINT_DIR}/best.pt"),
-}
+CHECKPOINTS = {name: (ATTENTION_MODULES[name], BEST_CHECKPOINTS[name]) for name in ATTENTION_MODULES}
 NUM_TOKENS = 100
 DTYPES = {"bf16": torch.bfloat16, "fp32": torch.float32}
 AUTOCAST_DTYPE = torch.bfloat16  # set from --dtype
@@ -319,17 +312,6 @@ if __name__ == "__main__":
         run_config[f"{name}_dtype"] = model_dtype
         print(f"{name} dtype: {model_dtype}")
 
-    try:
-        wandb.init(
-            project=config.WANDB_PROJECT,
-            job_type="inference-benchmark",
-            config=run_config,
-        )
-        wandb_enabled = True
-    except Exception as error:
-        print(f"W&B initialization failed ({type(error).__name__}); continuing with local JSON results.")
-        wandb_enabled = False
-
     print("\n--- Rotating timing pass ---")
     results, trial_records = benchmark_rotating_timing(
         models, device, input_ids, num_tokens=num_tokens,
@@ -356,7 +338,6 @@ if __name__ == "__main__":
         if device == "cuda":
             torch.cuda.empty_cache()
 
-    # Save before W&B uploads so local results survive a logging failure.
     write_results_json(output_json, run_config, results, trial_records)
     print(f"\nResults saved to {output_json}")
 
@@ -380,28 +361,3 @@ if __name__ == "__main__":
             f"decode {result['median_decode_tokens_per_sec']:.1f} tok/s "
             f"(IQR {result['decode_tokens_per_sec_iqr']:.1f} tok/s), GPU memory: {mem_str}"
         )
-
-    if wandb_enabled:
-        try:
-            summary_keys = [key for key in next(iter(results.values())) if key != "trial_elapsed_sec"]
-            table = wandb.Table(columns=["attention", "num_trials", *summary_keys])
-            trial_columns = [
-                "attention", "round", "position", "elapsed_sec", "tokens_per_sec",
-                "prefill_sec", "decode_sec", "decode_ms_per_token", "decode_tokens_per_sec",
-            ]
-            trials_table = wandb.Table(columns=trial_columns)
-            for name, result in results.items():
-                wandb.log({
-                    f"benchmark/{name}/{key}": result[key]
-                    for key in summary_keys if result[key] is not None
-                })
-                table.add_data(name, args.num_trials, *(result[key] for key in summary_keys))
-            for record in trial_records:
-                trials_table.add_data(*(record[key] for key in trial_columns))
-            wandb.log({
-                "inference_benchmark_comparison": table,
-                "inference_benchmark_trials": trials_table,
-            })
-            wandb.finish()
-        except Exception as error:
-            print(f"W&B logging failed ({type(error).__name__}); results remain saved in {output_json}.")

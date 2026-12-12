@@ -51,7 +51,7 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(events[-2:], [("sync",), ("clock",)])
 
     def test_rotation_is_balanced_and_decode_rate_counts_99_tokens(self):
-        models = {name: object() for name in benchmark.CHECKPOINTS}
+        models = {name: object() for name in ("mha", "gqa", "mqa")}
         prompt = torch.ones((1, 10), dtype=torch.long)
         events = []
 

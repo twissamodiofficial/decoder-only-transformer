@@ -2,19 +2,13 @@ import torch
 import wandb
 from torch.utils.data import DataLoader
 
-from modules.attention.CausalSelfAttentionWithKvCache import CausalSelfAttentionWithKvCache
-from modules.attention.MultiQueryCausalAttention import MultiQueryCausalAttention
-from modules.attention.GroupedQueryAttention import GroupedQueryAttention
 from modules.training.train_transformer import TransformerTrainer
+from modules.variants import ATTENTION_MODULES, BEST_CHECKPOINTS
 from modules.data.data_loader.token_dataset import TokenDataset
 import modules.config as config
 
 
-CHECKPOINTS = {
-    "mha": (CausalSelfAttentionWithKvCache, f"{config.MHA_CHECKPOINT_DIR}/best.pt"),
-    "gqa": (GroupedQueryAttention, f"{config.GQA_CHECKPOINT_DIR}/best.pt"),
-    "mqa": (MultiQueryCausalAttention, f"{config.MQA_CHECKPOINT_DIR}/best.pt"),
-}
+CHECKPOINTS = {name: (ATTENTION_MODULES[name], BEST_CHECKPOINTS[name]) for name in ATTENTION_MODULES}
 
 
 def evaluate_checkpoint(name, attention_module, checkpoint_path, test_dataloader, device):

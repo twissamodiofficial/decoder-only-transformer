@@ -4,26 +4,11 @@ import torch
 from torch.utils.data import DataLoader
 import wandb
 
-from modules.attention.CausalSelfAttentionWithKvCache import CausalSelfAttentionWithKvCache
-from modules.attention.MultiQueryCausalAttention import MultiQueryCausalAttention
-from modules.attention.GroupedQueryAttention import GroupedQueryAttention
 from modules.training.train_transformer import TransformerTrainer
 from modules.data.data_loader.token_dataset import TokenDataset
 import modules.config as config
+from modules.variants import ATTENTION_MODULES, CHECKPOINT_DIRS
 from modules.data.data_loader.prepare_data import prepare_data
-
-
-ATTENTION_MODULES = {
-    "mha": CausalSelfAttentionWithKvCache,
-    "mqa": MultiQueryCausalAttention,
-    "gqa": GroupedQueryAttention,
-}
-
-CHECKPOINT_DIRS = {
-    "mha": config.MHA_CHECKPOINT_DIR,
-    "mqa": config.MQA_CHECKPOINT_DIR,
-    "gqa": config.GQA_CHECKPOINT_DIR,
-}
 
 
 def parse_args():
@@ -33,7 +18,7 @@ def parse_args():
         type=str,
         choices=ATTENTION_MODULES.keys(),
         default="mha",
-        help="Which attention module to use: mha, gqa or mqa",
+        help="Which attention module to use: mha, gqa (2 KV heads), gqa3 (3 KV heads) or mqa",
     )
     parser.add_argument(
         "--resume", action="store_true",

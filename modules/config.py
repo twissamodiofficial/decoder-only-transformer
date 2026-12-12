@@ -1,6 +1,3 @@
-MHA_CHECKPOINT_DIR = "checkpoints/mha"
-MQA_CHECKPOINT_DIR = "checkpoints/mqa"
-GQA_CHECKPOINT_DIR = "checkpoints/gqa"
 DATA_VERSION = "wikitext103_bpe16k_cased"  # change when tokenization changes, so old files aren't reused
 TRAIN_DATA_PATH = f"data/{DATA_VERSION}/train_ids.npy"
 VAL_DATA_PATH = f"data/{DATA_VERSION}/val_ids.npy"

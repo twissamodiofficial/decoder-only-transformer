@@ -22,9 +22,9 @@ Full results, protocol and limitations: [docs/results.md](./docs/results.md).
 
 - Below ~0.5M tokens in flight (batch × context) all variants decode at the same speed: each step is
   dominated by a fixed ~5.7 ms of launch overhead, not by reading the KV cache.
-- Each variant slows down once its cache read exceeds that overhead, at roughly
-  `overhead × memory bandwidth / KV bytes per token` tokens in flight
-  (~430k for MHA, ~860k for GQA-3, ~1.3M for GQA-2, ~2.6M for MQA), which matches the measurements.
+- `overhead × memory bandwidth / KV bytes per token` gives a rough estimate of where each variant
+  starts to slow. It is consistent with MHA and GQA-3; GQA-2 slows somewhat earlier than estimated,
+  and MQA's estimate is beyond the tested range.
 
 ![Test loss vs KV heads](./docs/images/quality_vs_kv_heads.png)
 

@@ -220,9 +220,9 @@ def write_results_json(path, settings, results, trials):
 def parse_args():
     parser = argparse.ArgumentParser(description="Benchmark cached token generation.")
     parser.add_argument(
-        "--num-trials", type=int, default=30,
+        "--num-trials", type=int, default=24,
         help="Timed rounds, one trial per model per round, cycling through every model "
-             "ordering (default: 30; must be a multiple of 6).",
+             "ordering (default: 24; must be a multiple of the number of orderings, 24 for 4 models).",
     )
     parser.add_argument(
         "--prompt-len", type=int, default=128,

@@ -95,8 +95,8 @@ generation: KV cache plus prompt-processing activations. The KV cache alone at 4
 
 **When KV sharing pays off.** Every decode step costs a fixed ~5.7 ms here (launching ~100 small
 GPU operations from Python) plus the time to read the KV cache. While the cache read is shorter
-than that overhead, all variants run at the same speed. Each variant slows down once its
-cache read takes longer, so the turning point is roughly
+than that overhead, all variants run at the same speed. A rough estimate of where each variant
+starts to slow is the load at which its cache read alone would take as long as the overhead:
 
 ```
 tokens in flight ≈ overhead × memory bandwidth / KV bytes per token
@@ -105,14 +105,14 @@ tokens in flight ≈ overhead × memory bandwidth / KV bytes per token
 
 | Variant | KV bytes per token (BF16) | Predicted turning point | Observed |
 |---|---|---|---|
-| MHA | 9,216 | ~430k | flat at 262k, slower at 524k |
-| GQA-3 | 4,608 | ~860k | barely above the floor at 524k, 9.9 ms at 1.05M |
-| GQA-2 | 3,072 | ~1.3M | just starting to slow at 1.05M |
-| MQA | 1,536 | ~2.6M | still flat at 1.05M |
+| MHA | 9,216 | ~430k | flat at 262k, slower at 524k (consistent) |
+| GQA-3 | 4,608 | ~860k | barely above the floor at 524k, 9.9 ms at 1.05M (consistent) |
+| GQA-2 | 3,072 | ~1.3M | already 7.3 ms at 1.05M (slows earlier than estimated) |
+| MQA | 1,536 | ~2.6M | flat at 1.05M (estimate is beyond the tested range) |
 
-The turn is gradual rather than sharp (GQA-2 already rises a little before its predicted point), but the
-order and rough position match. Past its turning point MHA reads its cache at about the A40's peak
-bandwidth (~9.7 GB in ~13 ms above the floor).
+This estimates where slowing starts, not the step time: the cache read partly overlaps the fixed
+overhead, so measured times fall between "read only" and "overhead + read" (MHA at 524k: 6.9 and
+12.6 ms estimated, ~10 ms measured). The ordering of the variants matches the estimate.
 
 **Trade-off.** At 1M tokens in flight:
 
@@ -139,7 +139,7 @@ their decode times agree within ~1% (e.g. MHA 18.73 vs 18.82 ms, GQA-2 7.29 vs 7
 
 - **Equal-size variants:** widen GQA/MQA's MLP to match MHA's parameter count, to separate the cost of sharing K/V from the cost of a smaller model.
 - **More seeds:** 2–3 runs per variant for error bars on the quality gaps.
-- **Lower decode overhead:** CUDA graphs (`torch.compile(mode="reduce-overhead")`), to check that the turning points move earlier as the formula predicts.
+- **Lower decode overhead:** CUDA graphs (`torch.compile(mode="reduce-overhead")`), to check whether the turning points move earlier as the estimate suggests.
 - **Larger loads:** past ~2.6M tokens in flight, to see GQA/MQA approach their full speedups.
 - **More data:** a larger corpus (e.g. FineWeb-Edu) instead of repeating WikiText-103 for 20 epochs.
 

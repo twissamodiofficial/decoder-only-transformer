@@ -20,7 +20,7 @@ module load anaconda/25.5.1
 eval "$(conda shell.bash hook)"
 conda activate gpt-clone
 
-# Run inference speed/memory benchmark for all three attention variants
+# Run inference speed/memory benchmark for every attention variant
 python -u -m modules.inference.benchmark_inference
 
 echo "Job completed for modules.inference.benchmark_inference"

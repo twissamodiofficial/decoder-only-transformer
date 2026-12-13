@@ -1,6 +1,6 @@
 {
   "description": "Held-out WikiText-103 test loss (mean token cross-entropy) of each variant's best.pt",
-  "date": "2026-12-12",
+  "date": "2026-12-13",
   "setup": {
     "data_version": "wikitext103_bpe16k_cased",
     "vocab_size": 16384,
@@ -11,8 +11,25 @@
     "num_runs_per_variant": 1
   },
   "results": {
-    "mha": {"num_kv_heads": 6, "params": 16939008, "test_loss": 2.8977},
-    "gqa": {"num_kv_heads": 2, "params": 15756288, "test_loss": 2.9218},
-    "mqa": {"num_kv_heads": 1, "params": 15460608, "test_loss": 2.9285}
+    "mha": {
+      "num_kv_heads": 6,
+      "params": 16939008,
+      "test_loss": 2.8977
+    },
+    "gqa3": {
+      "num_kv_heads": 3,
+      "params": 16051968,
+      "test_loss": 2.9109
+    },
+    "gqa": {
+      "num_kv_heads": 2,
+      "params": 15756288,
+      "test_loss": 2.9218
+    },
+    "mqa": {
+      "num_kv_heads": 1,
+      "params": 15460608,
+      "test_loss": 2.9285
+    }
   }
 }

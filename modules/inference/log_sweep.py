@@ -1,4 +1,4 @@
-"""Upload a folder of sweep JSONs to W&B as one run: a table plus decode-time charts."""
+"""Upload a folder of sweep JSONs to W&B as one run with a single results table."""
 
 import argparse
 import json
@@ -41,18 +41,6 @@ def main():
     columns = list(rows[0])
     run.log({"sweep": wandb.Table(columns=columns, data=[[row[c] for c in columns] for row in rows])})
 
-    variants = sorted({row["variant"] for row in rows})
-    for context in sorted({row["context"] for row in rows}):
-        # only batches every variant finished, so the lines line up
-        by_variant = {v: {r["batch"]: r["decode_ms_per_step"] for r in rows if r["context"] == context and r["variant"] == v} for v in variants}
-        batches = sorted(set.intersection(*(set(b) for b in by_variant.values())))
-        run.log({f"decode_ms/context_{context}": wandb.plot.line_series(
-            xs=batches,
-            ys=[[by_variant[v][b] for b in batches] for v in variants],
-            keys=variants,
-            title=f"Decode ms/step vs batch, context {context}",
-            xname="batch size",
-        )})
     run.finish()
 
 
